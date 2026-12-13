@@ -229,10 +229,7 @@ use digest::InvalidBufferSize;
 ))]
 // wasm32 without std/alloc has no calculator-tier lookup, so only the
 // fusion-enabled arches use this import in a lean no_std build.
-#[cfg_attr(
-    not(any(feature = "std", feature = "alloc")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(any(feature = "std", feature = "alloc")), allow(unused_imports))]
 use crate::feature_detection::get_arch_ops;
 #[cfg(feature = "std")]
 use std::fs::File;
