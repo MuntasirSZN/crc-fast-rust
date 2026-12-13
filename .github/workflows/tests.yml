@@ -143,8 +143,12 @@ jobs:
         run: cross check --all-features --target ${{ matrix.target }}
       - name: Architecture check
         run: cross run --features cli --bin arch-check --target ${{ matrix.target }}
+      # --skip test_benchmark: those tests spawn the `checksum` binary as a
+      # child process; qemu-user cross runners cannot reliably exec a
+      # foreign-arch child (ENOSYS / shell ENOEXEC fallback). They run on
+      # the native jobs (x86_64, aarch64, x86 Windows) instead.
       - name: Test
-        run: cross test --all-features --target ${{ matrix.target }}
+        run: cross test --all-features --target ${{ matrix.target }} -- --skip test_benchmark
 
   test-x86-windows:
     name: Test x86 Windows
@@ -202,8 +206,9 @@ jobs:
         run: cross check --all-features --target ${{ matrix.target }}
       - name: Architecture check
         run: cross run --features cli --bin arch-check --target ${{ matrix.target }}
+      # --skip test_benchmark: see test-x86-linux (qemu child-exec limit).
       - name: Test
-        run: cross test --all-features --target ${{ matrix.target }}
+        run: cross test --all-features --target ${{ matrix.target }} -- --skip test_benchmark
 
   miri-test:
     name: Miri Test (${{ matrix.os }})
