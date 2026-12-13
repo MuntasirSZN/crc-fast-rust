@@ -4,9 +4,6 @@
 //!
 //! It dispatches to the appropriate architecture-specific implementation
 
-#[cfg(target_arch = "aarch64")]
-cpufeatures::new!(arch_aes, "aes");
-
 use crate::CrcParams;
 
 #[cfg(target_arch = "aarch64")]
@@ -38,7 +35,15 @@ pub mod x86_64;
 /// arch-specific `update_*` wrapper.
 /// Unused on targets outside the gated arch set, where every use site is
 /// cfg'd out (the software fallback needs no dispatch).
-#[allow(unused_macros)]
+#[cfg_attr(
+    not(any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "wasm32"
+    )),
+    allow(unused_macros)
+)]
 macro_rules! dispatch_width {
     ($state:expr, $bytes:expr, $params:expr, $ops:expr) => {{
         match $params.width {
@@ -66,19 +71,12 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
         ArchOpsInstance::Aarch64AesSha3(ops) => update_aarch64_aes_sha3(state, bytes, params, *ops),
         ArchOpsInstance::Aarch64Aes(ops) => update_aarch64_aes(state, bytes, params, *ops),
         ArchOpsInstance::SoftwareFallback => {
-            // Runtime check via cpufeatures (no_std friendly) - AES implies NEON on aarch64
-            let has_features = arch_aes::get() && cfg!(target_feature = "neon");
-
-            if !has_features {
-                #[cfg(any(not(target_feature = "aes"), not(target_feature = "neon")))]
-                {
-                    // Use software implementation when no SIMD support is available
-                    return crate::arch::software::update(state, bytes, params);
-                }
-            }
-
-            // This should likely never happen, but just in case
-            unsafe { core::hint::unreachable_unchecked() };
+            // Tier selection already determined AES is unavailable at
+            // runtime; the scalar tables are the only sound path here.
+            // (A second cpufeatures probe would just re-confirm false, and
+            // the old `unreachable_unchecked` was reachable — i.e. UB — on
+            // `+aes+neon`-compiled builds running on AES-less hardware.)
+            return crate::arch::software::update(state, bytes, params);
         }
     }
 }

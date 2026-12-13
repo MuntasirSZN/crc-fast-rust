@@ -6,6 +6,14 @@
 cpufeatures::new!(aarch64_aes, "aes");
 #[cfg(target_arch = "aarch64")]
 cpufeatures::new!(aarch64_sha3, "sha3");
+#[cfg(target_arch = "aarch64")]
+cpufeatures::new!(aarch64_crc, "crc");
+#[cfg(target_arch = "aarch64")]
+cpufeatures::new!(aarch64_neon, "neon");
+#[cfg(target_arch = "loongarch64")]
+cpufeatures::new!(loongarch64_lsx, "lsx");
+#[cfg(target_arch = "loongarch64")]
+cpufeatures::new!(loongarch64_lasx, "lasx");
 #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
 cpufeatures::new!(x86_sse2, "sse2");
 #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
@@ -20,6 +28,8 @@ cpufeatures::new!(x86_vpclmulqdq, "vpclmulqdq");
 cpufeatures::new!(x86_avx512f, "avx512f");
 #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
 cpufeatures::new!(x86_avx512vl, "avx512vl");
+#[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
+cpufeatures::new!(x86_avx10, "avx10.1");
 
 use crc_fast::get_calculator_target;
 use crc_fast::CrcAlgorithm::{Crc32Iscsi, Crc32IsoHdlc, Crc64Nvme};
@@ -35,6 +45,9 @@ fn main() {
     #[cfg(target_arch = "wasm32")]
     wasm32_features();
 
+    #[cfg(target_arch = "loongarch64")]
+    loongarch64_features();
+
     print_targets();
 
     print_cpu_info();
@@ -46,14 +59,14 @@ fn aarch64_features() {
 
     println!("[AArch64] Checking for features...");
 
-    // NEON is mandatory on aarch64; use compile-time check
-    if cfg!(target_feature = "neon") {
+    // Runtime probes via cpufeatures (also true for +neon/+crc builds).
+    if aarch64_neon::get() {
         println!("  {checkmark} NEON",);
     } else {
         println!("  x NEON");
     }
 
-    if cfg!(target_feature = "crc") {
+    if aarch64_crc::get() {
         println!("  {checkmark} CRC",);
     } else {
         println!("  x CRC");
@@ -109,9 +122,15 @@ fn x86_features() {
     }
 
     if x86_avx512vl::get() {
-        println!("  {checkmark} AVX512VL\n",);
+        println!("  {checkmark} AVX512VL",);
     } else {
-        println!("  x AVX512VL\n");
+        println!("  x AVX512VL");
+    }
+
+    if x86_avx10::get() {
+        println!("  {checkmark} AVX10.1\n",);
+    } else {
+        println!("  x AVX10.1\n");
     }
 }
 
@@ -127,6 +146,28 @@ fn wasm32_features() {
         println!("  {checkmark} SIMD128\n",);
     } else {
         println!("  x SIMD128\n");
+    }
+}
+
+#[cfg(target_arch = "loongarch64")]
+fn loongarch64_features() {
+    let checkmark: char = '✓';
+
+    println!("[LOONGARCH64] Checking for features...");
+
+    // Detected via cpufeatures (no_std via getauxval). There is no shipped
+    // LSX/LASX CRC backend: stable Rust cannot express a 128-bit LSX vector
+    // operand in `asm!`, so the scalar tables remain the CRC path.
+    if loongarch64_lsx::get() {
+        println!("  {checkmark} LSX",);
+    } else {
+        println!("  x LSX");
+    }
+
+    if loongarch64_lasx::get() {
+        println!("  {checkmark} LASX\n",);
+    } else {
+        println!("  x LASX\n");
     }
 }
 

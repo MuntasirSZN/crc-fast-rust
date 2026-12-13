@@ -238,7 +238,6 @@ static CUSTOM_CRC64_CACHE: Once<Mutex<HashMap<Crc64Key, Crc64CacheValue>>> = Onc
 // Main dispatch function
 // ============================================================================
 
-#[allow(unused)]
 pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
     match params.width {
         5 => update_crc5(state as u8, data, params) as u64,
@@ -701,7 +700,6 @@ fn update_crc64_custom(_state: u64, _data: &[u8], _params: &CrcParams) -> u64 {
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
-#[allow(dead_code)]
 pub(crate) fn native_update_u16(
     mut crc: u16,
     table: &[[u16; 256]; 16],
@@ -779,7 +777,6 @@ pub(crate) fn native_update_u16(
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
-#[allow(dead_code)]
 pub(crate) fn native_update_u32(
     mut crc: u32,
     table: &[[u32; 256]; 16],
@@ -861,7 +858,6 @@ pub(crate) fn native_update_u32(
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
-#[allow(dead_code)]
 pub(crate) fn native_update_u64(
     mut crc: u64,
     table: &[[u64; 256]; 16],

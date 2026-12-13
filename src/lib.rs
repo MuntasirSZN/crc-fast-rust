@@ -209,7 +209,6 @@ use crate::crc32::consts::{
 };
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-#[cfg(feature = "std")]
 use crate::crc32::fusion;
 
 use crate::crc64::consts::{
@@ -222,15 +221,18 @@ use digest::DynDigest;
 #[cfg(feature = "alloc")]
 use digest::InvalidBufferSize;
 
-#[cfg(all(
-    any(
-        target_arch = "x86_64",
-        target_arch = "x86",
-        target_arch = "aarch64",
-        target_arch = "wasm32",
-    ),
-    any(feature = "std", feature = "alloc")
+#[cfg(any(
+    target_arch = "x86_64",
+    target_arch = "x86",
+    target_arch = "aarch64",
+    target_arch = "wasm32",
 ))]
+// wasm32 without std/alloc has no calculator-tier lookup, so only the
+// fusion-enabled arches use this import in a lean no_std build.
+#[cfg_attr(
+    not(any(feature = "std", feature = "alloc")),
+    allow(unused_imports)
+)]
 use crate::feature_detection::get_arch_ops;
 #[cfg(feature = "std")]
 use std::fs::File;
@@ -398,7 +400,6 @@ impl CrcKeysStorage {
 
     /// Const constructor for 25-key arrays (future expansion testing).
     #[inline(always)]
-    #[allow(dead_code)] // Reserved for future expansion
     const fn from_keys_fold_future_test(keys: [u64; 25]) -> Self {
         CrcKeysStorage::KeysFutureTest(keys)
     }
@@ -1411,16 +1412,17 @@ pub fn width_for_algorithm(algorithm: CrcAlgorithm) -> u8 {
 /// fusion techniques to accelerate the calculation beyond what SIMD can do alone.
 #[inline(always)]
 fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
-    #[cfg(all(target_arch = "aarch64", feature = "std"))]
+    #[cfg(target_arch = "aarch64")]
     {
         use crate::feature_detection::PerformanceTier;
 
         // CRC-only CPUs (no AES/PMULL tier): `__crc32*` alone still covers
-        // small buffers via the native small-fast path. `has_crc` is
-        // compile-time here (cpufeatures exposes no aarch64 `crc` probe),
-        // so this only fires for `+crc` builds; large buffers still need AES.
-        // Never under Miri, which cannot interpret target-feature code.
-        if data.len() < 128 && cfg!(target_feature = "crc") && !cfg!(miri) {
+        // small buffers via the native small-fast path. CRC is now detected
+        // at runtime via cpufeatures, so this path is reachable on `+crc`
+        // builds and on default builds running on CRC-capable hardware.
+        // Large buffers still need AES. Never under Miri, which cannot
+        // interpret target-feature code.
+        if data.len() < 128 && crate::feature_detection::has_crc() && !cfg!(miri) {
             return unsafe { fusion::crc32_iscsi_small_fast(state as u32, data) } as u64;
         }
 
@@ -1433,7 +1435,7 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
         }
     }
 
-    #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "std"))]
+    #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
     {
         use crate::feature_detection::PerformanceTier;
 
@@ -1445,7 +1447,7 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
             | PerformanceTier::X86SsePclmulqdq
             | PerformanceTier::X86Avx2Vpclmulqdq => {
                 // fusion path requires both pclmulqdq (checked by tier) and sse4.2 (for CRC32 instructions)
-                if is_x86_feature_detected!("sse4.2") {
+                if crate::feature_detection::has_sse42() {
                     return fusion::crc32_iscsi(state as u32, data) as u64;
                 }
             }
@@ -1460,7 +1462,7 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
         if matches!(
             get_arch_ops().get_tier(),
             crate::feature_detection::PerformanceTier::SoftwareTable
-        ) && is_x86_feature_detected!("sse4.2")
+        ) && crate::feature_detection::has_sse42()
             && !cfg!(miri)
         {
             return fusion::crc32_iscsi_sse42_only(state as u32, data) as u64;
@@ -1478,13 +1480,14 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
 /// so we use the traditional calculation.
 #[inline(always)]
 fn crc32_iso_hdlc_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
-    #[cfg(all(target_arch = "aarch64", feature = "std"))]
+    #[cfg(target_arch = "aarch64")]
     {
         use crate::feature_detection::{get_arch_ops, PerformanceTier};
 
         // Same CRC-only reasoning as ISCSI above: small buffers need only
-        // `__crc32*`, large ones still require the AES tier. Never under Miri.
-        if data.len() < 128 && cfg!(target_feature = "crc") && !cfg!(miri) {
+        // `__crc32*`, large ones still require the AES tier. CRC is detected
+        // at runtime. Never under Miri.
+        if data.len() < 128 && crate::feature_detection::has_crc() && !cfg!(miri) {
             return unsafe { fusion::crc32_iso_hdlc_small_fast(state as u32, data) } as u64;
         }
         let arch_ops = get_arch_ops();

@@ -81,7 +81,7 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
 wasm-bindgen-test = "0.3"
 
-[target.'cfg(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64"))'.dependencies]
+[target.'cfg(any(target_arch = "aarch64", target_arch = "loongarch64", target_arch = "x86", target_arch = "x86_64"))'.dependencies]
 cpufeatures = "0.3"
 
 # Full proptest (with fork/timeout) and criterion (with rayon) on host;

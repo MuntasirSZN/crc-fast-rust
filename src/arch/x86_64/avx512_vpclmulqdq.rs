@@ -84,26 +84,6 @@ impl Simd512 {
     unsafe fn xor(&self, other: &Self) -> Self {
         Self(_mm512_xor_si512(self.0, other.0))
     }
-
-    #[cfg(feature = "std")]
-    #[inline]
-    #[target_feature(enable = "avx512f")]
-    #[allow(unused)]
-    unsafe fn print_hex(&self, prefix: &str) {
-        let values = self.extract_u64s();
-        println!(
-            "{}={:#016x}_{:016x}_{:016x}_{:016x}_{:016x}_{:016x}_{:016x}_{:016x}",
-            prefix,
-            values[7],
-            values[6],
-            values[5],
-            values[4],
-            values[3],
-            values[2],
-            values[1],
-            values[0]
-        );
-    }
 }
 
 impl X86_64Avx512VpclmulqdqOps {

@@ -6,10 +6,7 @@ pub mod algorithm;
 pub mod consts;
 pub(crate) mod width32_ops;
 
-#[cfg(all(
-    feature = "std",
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) mod fusion;
 
 #[cfg(test)]

@@ -21,7 +21,6 @@ use crate::traits::{ArchOps, EnhancedCrcWidth};
 crate::crc32::width32_ops::impl_scaled_width32!(crate::structs::Width5, 0x1fu32, 27);
 
 /// Process inputs smaller than 16 bytes for CRC-5
-#[allow(dead_code)]
 #[inline]
 #[cfg_attr(
     any(target_arch = "x86", target_arch = "x86_64"),

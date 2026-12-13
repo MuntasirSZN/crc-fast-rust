@@ -4,7 +4,6 @@
 
 pub mod algorithm;
 pub mod consts;
-pub mod utils;
 
 #[cfg(test)]
 mod property_tests {

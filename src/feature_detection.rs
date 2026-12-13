@@ -32,10 +32,30 @@ use alloc::string::{String, ToString};
 cpufeatures::new!(cpuid_aes, "aes");
 #[cfg(target_arch = "aarch64")]
 cpufeatures::new!(cpuid_sha3, "sha3");
+#[cfg(target_arch = "aarch64")]
+cpufeatures::new!(cpuid_crc, "crc");
+
+/// Runtime availability of the AArch64 CRC instructions (no_std friendly).
+///
+/// `cpufeatures` 0.3 exposes an aarch64 `crc` probe on Linux/Android and
+/// Apple, so callers no longer need `cfg!(target_feature = "crc")` to reach
+/// the CRC-only fusion fast paths.
+#[inline(always)]
+#[cfg(target_arch = "aarch64")]
+pub(crate) fn has_crc() -> bool {
+    cpuid_crc::get()
+}
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_sse41, "sse4.1");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_sse42, "sse4.2");
+
+/// Runtime availability of x86 SSE4.2 CRC32 instructions (no_std friendly).
+#[inline(always)]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub(crate) fn has_sse42() -> bool {
+    cpuid_sse42::get()
+}
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_pclmulqdq, "pclmulqdq");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -44,6 +64,8 @@ cpufeatures::new!(cpuid_avx2, "avx2");
 cpufeatures::new!(cpuid_avx512vl, "avx512vl");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_vpclmulqdq, "vpclmulqdq");
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+cpufeatures::new!(cpuid_avx10, "avx10.1");
 
 /// Global ArchOps instance cache - initialized once based on feature detection results (spin::Once for no_std friendliness)
 #[cfg(any(
@@ -85,7 +107,6 @@ pub enum PerformanceTier {
 pub struct ArchCapabilities {
     // AArch64 features
     pub has_aes: bool, // provides PMULL support for CRC calculations (NEON is implicit)
-    pub has_crc: bool, // provides native CRC32 instructions for fusion techniques
     pub has_sha3: bool, // requires 'aes', provides EOR3 for XOR3 operations
 
     // x86/x86_64 features
@@ -95,12 +116,11 @@ pub struct ArchCapabilities {
     pub has_avx2: bool,     // required to use vpclmulqdq on 256-bit registers
     pub has_avx512vl: bool, // implicitly enables avx512f, has XOR3 operations
     pub has_vpclmulqdq: bool,
-    // AVX10 versioned enumeration (raw CPUID leaf 0x24; cpufeatures 0.3 has
-    // no AVX10 probe and AVX10-only CPUs may not set the legacy AVX512VL
-    // bit). XCR0-gated at detection time, so OS-without-YMM/ZMM-save reads
-    // false. 256-bit feeds the AVX2+VPCLMULQDQ tier, 512-bit the AVX512 tiers.
-    pub has_avx10_256: bool,
-    pub has_avx10_512: bool,
+    // AVX10.1, 512-bit form, via cpufeatures ("avx10.1": CPUID leaf 0x24
+    // 512-bit bit + ZMM XCR0 state). cpufeatures exposes no 256-bit AVX10
+    // probe, so a hypothetical AVX10-256-only part without the legacy
+    // AVX2/AVX512VL bits is not detected. Implies AVX512F/VL execution.
+    pub has_avx10: bool,
 }
 
 /// Helper function to convert a performance tier to a human-readable target string
@@ -159,7 +179,6 @@ unsafe fn detect_arch_capabilities() -> ArchCapabilities {
         // Other architectures use software fallback
         ArchCapabilities {
             has_aes: false,
-            has_crc: false,
             has_sha3: false,
             has_sse41: false,
             has_sse42: false,
@@ -167,8 +186,7 @@ unsafe fn detect_arch_capabilities() -> ArchCapabilities {
             has_avx2: false,
             has_avx512vl: false,
             has_vpclmulqdq: false,
-            has_avx10_256: false,
-            has_avx10_512: false,
+            has_avx10: false,
         }
     }
 }
@@ -185,12 +203,9 @@ unsafe fn detect_aarch64_features() -> ArchCapabilities {
     // compile-time target_feature when OS detection unavailable (e.g. Windows aarch64)
     let has_aes = cpuid_aes::get();
     let has_sha3 = cpuid_sha3::get();
-    // CRC not supported by cpufeatures aarch64 crate; fallback to compile-time
-    let has_crc = cfg!(target_feature = "crc");
 
     ArchCapabilities {
         has_aes,
-        has_crc,
         has_sha3,
         has_sse41: false,
         has_sse42: false,
@@ -198,8 +213,7 @@ unsafe fn detect_aarch64_features() -> ArchCapabilities {
         has_avx2: false,
         has_avx512vl: false,
         has_vpclmulqdq: false,
-        has_avx10_256: false,
-        has_avx10_512: false,
+        has_avx10: false,
     }
 }
 
@@ -216,13 +230,12 @@ unsafe fn detect_x86_features() -> ArchCapabilities {
     let has_vpclmulqdq = has_pclmulqdq && cpuid_vpclmulqdq::get();
     let has_avx2 = cpuid_avx2::get();
     let has_avx512vl = has_pclmulqdq && cpuid_avx512vl::get();
-    // AVX10-only CPUs may report neither legacy bit; the raw probe is
-    // quiescent (false,false) wherever leaf 0x24 is absent.
-    let (_avx10, has_avx10_256, has_avx10_512) = detect_avx10();
+    // AVX10.1 (512-bit) via cpufeatures; gated on pclmulqdq like avx512vl
+    // so the AVX-512 PCLMULQDQ wrapper's requirement always holds.
+    let has_avx10 = has_pclmulqdq && cpuid_avx10::get();
 
     ArchCapabilities {
         has_aes: false,
-        has_crc: false,
         has_sha3: false,
         has_sse41,
         has_sse42,
@@ -230,63 +243,28 @@ unsafe fn detect_x86_features() -> ArchCapabilities {
         has_avx2,
         has_avx512vl,
         has_vpclmulqdq,
-        has_avx10_256,
-        has_avx10_512,
+        has_avx10,
     }
-}
-
-/// Raw CPUID AVX10 probe (leaf 0x24 version enumeration).
-///
-/// `cpufeatures 0.3` knows `avx512vl` but not AVX10, and AVX10-only CPUs may
-/// not set the legacy AVX512VL bit. Leaf 7 subleaf 1 EDX[19] enumerates
-/// AVX10; leaf 0x24 EAX[7:0] is the version and EBX[17]/EBX[18] report
-/// 256/512-bit forms (Intel SDM, CPUID EAX=24H).
-///
-/// Returns `(enumerated, has_256bit, has_512bit)`.
-///
-/// # Safety
-/// Raw CPUID/XGETBV. XCR0 is checked before any length bit can read true,
-/// and XGETBV itself is guarded by XSAVE+OSXSAVE, so an OS without YMM/ZMM
-/// state save can never observe true. Quiescent triple-false when the
-/// leaves are absent (all pre-AVX10 hardware).
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-unsafe fn detect_avx10() -> (bool, bool, bool) {
-    const ABSENT: (bool, bool, bool) = (false, false, false);
-    // Miri cannot interpret CPUID/XGETBV (inline asm). Report AVX10 as
-    // absent under interpretation, same as pre-AVX10 hardware.
-    if cfg!(miri) {
-        return ABSENT;
-    }
-    #[cfg(target_arch = "x86")]
-    use core::arch::x86::{__cpuid, __cpuid_count, _xgetbv};
-    #[cfg(target_arch = "x86_64")]
-    use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
-
-    if __cpuid_count(0, 0).eax < 0x24 {
-        return ABSENT;
-    }
-    if (__cpuid_count(7, 1).edx & (1u32 << 19)) == 0 {
-        return ABSENT;
-    }
-    let ver = __cpuid_count(0x24, 0);
-    if (ver.eax & 0xff) == 0 {
-        return ABSENT; // version 0: AVX10 not actually enabled
-    }
-    // XGETBV faults without XSAVE+OSXSAVE (leaf 1 ECX[26,27]); bail first.
-    let leaf1 = __cpuid(1);
-    if (leaf1.ecx & ((1u32 << 26) | (1u32 << 27))) != ((1u32 << 26) | (1u32 << 27)) {
-        return ABSENT;
-    }
-    let xcr0 = _xgetbv(0);
-    let has_256 = (ver.ebx & (1u32 << 17)) != 0 && (xcr0 & 0x6u64) == 0x6u64;
-    let has_512 =
-        (ver.ebx & (1u32 << 18)) != 0 && (xcr0 & 0x6u64) == 0x6u64 && (xcr0 & 0xe0u64) == 0xe0u64;
-    (true, has_256, has_512)
 }
 
 /// Select the appropriate performance tier based on detected capabilities
 #[inline(always)]
-#[allow(unused)]
+// Dead only on targets outside the SIMD set, where nothing calls it.
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "wasm32"
+    )),
+    allow(dead_code)
+)]
+// On wasm32/loongarch64/others selection is compile-time or software-only,
+// so the runtime capability struct is unused there.
+#[cfg_attr(
+    not(any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")),
+    allow(unused_variables)
+)]
 pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> PerformanceTier {
     #[cfg(target_arch = "aarch64")]
     {
@@ -301,14 +279,13 @@ pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> Perfor
 
     #[cfg(target_arch = "x86_64")]
     {
-        if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10_512)
-        {
+        if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10) {
             return PerformanceTier::X86_64Avx512Vpclmulqdq;
         }
-        if capabilities.has_avx512vl || capabilities.has_avx10_512 {
+        if capabilities.has_avx512vl || capabilities.has_avx10 {
             return PerformanceTier::X86_64Avx512Pclmulqdq;
         }
-        if capabilities.has_vpclmulqdq && (capabilities.has_avx2 || capabilities.has_avx10_256) {
+        if capabilities.has_vpclmulqdq && capabilities.has_avx2 {
             return PerformanceTier::X86_64Avx2Vpclmulqdq;
         }
         if capabilities.has_pclmulqdq {
@@ -318,7 +295,7 @@ pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> Perfor
 
     #[cfg(target_arch = "x86")]
     {
-        if capabilities.has_vpclmulqdq && (capabilities.has_avx2 || capabilities.has_avx10_256) {
+        if capabilities.has_vpclmulqdq && (capabilities.has_avx2 || capabilities.has_avx10) {
             return PerformanceTier::X86Avx2Vpclmulqdq;
         }
         if capabilities.has_pclmulqdq {
@@ -376,7 +353,9 @@ pub enum ArchOpsInstance {
 ))]
 impl ArchOpsInstance {
     #[inline(always)]
-    #[allow(dead_code)]
+    // Live via `std`-gated fusion dispatch and `alloc`-gated target strings
+    // (plus tests); only truly dead in lean `no_std` builds without either.
+    #[cfg_attr(not(any(test, feature = "std", feature = "alloc")), allow(dead_code))]
     pub fn get_tier(&self) -> PerformanceTier {
         match self {
             #[cfg(target_arch = "aarch64")]
@@ -516,11 +495,10 @@ fn create_x86_sse_pclmulqdq_ops() -> ArchOpsInstance {
 
 /// All-false capabilities for tests; per-test overrides use struct update syntax
 /// (`ArchCapabilities { has_aes: true, ..CAPS_NONE }`) instead of repeating
-/// all nine fields.
+/// all seven fields.
 #[cfg(test)]
 const CAPS_NONE: ArchCapabilities = ArchCapabilities {
     has_aes: false,
-    has_crc: false,
     has_sha3: false,
     has_sse41: false,
     has_sse42: false,
@@ -528,8 +506,7 @@ const CAPS_NONE: ArchCapabilities = ArchCapabilities {
     has_avx2: false,
     has_avx512vl: false,
     has_vpclmulqdq: false,
-    has_avx10_256: false,
-    has_avx10_512: false,
+    has_avx10: false,
 };
 
 /// Test-specific tier selection that works across all architectures for comprehensive testing
@@ -544,18 +521,18 @@ pub fn select_performance_tier_for_test(capabilities: &ArchCapabilities) -> Perf
         return PerformanceTier::AArch64Aes;
     }
 
-    // x86_64 tier selection - VPCLMULQDQ + AVX512VL (512-bit, or AVX10-512)
-    if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10_512) {
+    // x86_64 tier selection - VPCLMULQDQ + AVX512VL (512-bit, or AVX10)
+    if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10) {
         return PerformanceTier::X86_64Avx512Vpclmulqdq;
     }
 
-    // AVX512VL requires PCLMULQDQ and SSE4.1 (or AVX10-512)
-    if (capabilities.has_avx512vl || capabilities.has_avx10_512) && capabilities.has_pclmulqdq {
+    // AVX512VL requires PCLMULQDQ and SSE4.1 (or AVX10)
+    if (capabilities.has_avx512vl || capabilities.has_avx10) && capabilities.has_pclmulqdq {
         return PerformanceTier::X86_64Avx512Pclmulqdq;
     }
 
-    // VPCLMULQDQ + AVX2 (256-bit, Zen3 etc. without AVX-512, or AVX10-256)
-    if capabilities.has_vpclmulqdq && (capabilities.has_avx2 || capabilities.has_avx10_256) {
+    // VPCLMULQDQ + AVX2 (256-bit, Zen3 etc. without AVX-512)
+    if capabilities.has_vpclmulqdq && capabilities.has_avx2 {
         return PerformanceTier::X86_64Avx2Vpclmulqdq;
     }
 
@@ -688,50 +665,29 @@ mod tests {
     #[test]
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_avx10_tier_selection() {
-        // AVX10-512 satisfies the 512-bit tiers without the legacy AVX512VL bit.
-        let caps_512_vpclmul = ArchCapabilities {
+        // AVX10.1 (512-bit) satisfies the 512-bit tiers without the legacy
+        // AVX512VL bit. (cpufeatures exposes no 256-bit AVX10 probe, so
+        // there is no AVX10-256 case to mirror here.)
+        let caps_vpclmul = ArchCapabilities {
             has_pclmulqdq: true,
             has_vpclmulqdq: true,
-            has_avx10_512: true,
+            has_avx10: true,
             ..CAPS_NONE
         };
         assert_eq!(
-            select_performance_tier_for_test(&caps_512_vpclmul),
+            select_performance_tier_for_test(&caps_vpclmul),
             PerformanceTier::X86_64Avx512Vpclmulqdq
         );
 
-        let caps_512 = ArchCapabilities {
+        let caps_plain = ArchCapabilities {
             has_pclmulqdq: true,
-            has_avx10_512: true,
+            has_avx10: true,
             ..CAPS_NONE
         };
         assert_eq!(
-            select_performance_tier_for_test(&caps_512),
+            select_performance_tier_for_test(&caps_plain),
             PerformanceTier::X86_64Avx512Pclmulqdq
         );
-
-        // AVX10-256 satisfies the 256-bit tier without AVX2.
-        let caps_256 = ArchCapabilities {
-            has_pclmulqdq: true,
-            has_vpclmulqdq: true,
-            has_avx10_256: true,
-            ..CAPS_NONE
-        };
-        assert_eq!(
-            select_performance_tier_for_test(&caps_256),
-            PerformanceTier::X86_64Avx2Vpclmulqdq
-        );
-    }
-
-    #[test]
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    fn test_detect_avx10_is_quiescent() {
-        // Raw CPUID/XGETBV probe: safe to call anywhere; on pre-AVX10
-        // hardware it must report absent with both length bits clear.
-        let (enumerated, has_256, has_512) = unsafe { detect_avx10() };
-        if !enumerated {
-            assert!(!has_256 && !has_512);
-        }
     }
 
     #[test]
