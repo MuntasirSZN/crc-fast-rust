@@ -76,7 +76,7 @@ pub(crate) unsafe fn update(state: u64, bytes: &[u8], params: &CrcParams) -> u64
             // (A second cpufeatures probe would just re-confirm false, and
             // the old `unreachable_unchecked` was reachable — i.e. UB — on
             // `+aes+neon`-compiled builds running on AES-less hardware.)
-            return crate::arch::software::update(state, bytes, params);
+            crate::arch::software::update(state, bytes, params)
         }
     }
 }

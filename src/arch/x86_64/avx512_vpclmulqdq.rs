@@ -57,16 +57,6 @@ impl Simd512 {
         ))
     }
 
-    #[cfg(feature = "std")]
-    #[inline]
-    #[target_feature(enable = "avx512f")]
-    unsafe fn extract_u64s(&self) -> [u64; 8] {
-        let mut result = [0u64; 8];
-        _mm512_storeu_si512(result.as_mut_ptr().cast(), self.0);
-
-        result
-    }
-
     #[inline]
     #[target_feature(enable = "avx512f")]
     unsafe fn load_from_ptr(ptr: *const u8) -> Self {

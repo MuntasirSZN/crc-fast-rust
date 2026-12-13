@@ -397,6 +397,7 @@ impl CrcKeysStorage {
 
     /// Const constructor for 25-key arrays (future expansion testing).
     #[inline(always)]
+    #[allow(dead_code)] // Reserved for future expansion; used only by tests/FFI
     const fn from_keys_fold_future_test(keys: [u64; 25]) -> Self {
         CrcKeysStorage::KeysFutureTest(keys)
     }
