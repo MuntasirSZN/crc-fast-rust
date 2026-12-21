@@ -11,6 +11,18 @@
     feature = "tables-crc64"
 ))]
 use crate::tables;
+// Only the table-dispatched width functions match on `CrcAlgorithm`.
+#[cfg_attr(
+    not(any(
+        feature = "tables-crc5",
+        feature = "tables-crc8",
+        feature = "tables-crc16",
+        feature = "tables-crc31",
+        feature = "tables-crc32",
+        feature = "tables-crc64"
+    )),
+    allow(unused_imports)
+)]
 use crate::CrcAlgorithm;
 use crate::CrcParams;
 
@@ -270,6 +282,15 @@ pub(crate) fn update(state: u64, data: &[u8], params: &CrcParams) -> u64 {
 /// left-aligned; the mask/shift pair is derived from `width` so the six
 /// `update_crc{5,8,31}[_custom]` tails share one implementation.
 #[inline(always)]
+#[cfg_attr(
+    not(any(
+        feature = "alloc",
+        feature = "tables-crc5",
+        feature = "tables-crc8",
+        feature = "tables-crc31"
+    )),
+    allow(dead_code)
+)]
 fn finish_scaled_u32(
     state: u32,
     table: &[[u32; 256]; 16],
@@ -286,25 +307,24 @@ fn finish_scaled_u32(
     }
 }
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc5(state: u8, data: &[u8], params: &CrcParams) -> u8 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc5")]
-        CrcAlgorithm::Crc5Usb => (&tables::crc5::CRC5_USB_TABLE, true),
-        #[cfg(feature = "tables-crc5")]
-        CrcAlgorithm::Crc5EpcC1G2 => (&tables::crc5::CRC5_EPC_C1G2_TABLE, false),
-        #[cfg(feature = "tables-crc5")]
-        CrcAlgorithm::Crc5G704 => (&tables::crc5::CRC5_G_704_TABLE, true),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc5_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc5"))]
-        _ => return update_crc5_custom(state, data, params),
-        #[cfg(feature = "tables-crc5")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc5"))]
+    {
+        return update_crc5_custom(state, data, params);
+    }
 
-    finish_scaled_u32(state as u32, table, refin, data, 5) as u8
+    #[cfg(feature = "tables-crc5")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc5Usb => (&tables::crc5::CRC5_USB_TABLE, true),
+            CrcAlgorithm::Crc5EpcC1G2 => (&tables::crc5::CRC5_EPC_C1G2_TABLE, false),
+            CrcAlgorithm::Crc5G704 => (&tables::crc5::CRC5_G_704_TABLE, true),
+            CrcAlgorithm::CrcCustom => return update_crc5_custom(state, data, params),
+            _ => return update_crc5_custom(state, data, params),
+        };
+
+        finish_scaled_u32(state as u32, table, refin, data, 5) as u8
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -352,59 +372,41 @@ fn update_crc5_custom(_state: u8, _data: &[u8], _params: &CrcParams) -> u8 {
 // CRC-8 dispatch
 // ============================================================================
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc8(state: u8, data: &[u8], params: &CrcParams) -> u8 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Smbus => (&tables::crc8::CRC8_SMBUS_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8I4321 => (&tables::crc8::CRC8_I_432_1_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Rohc => (&tables::crc8::CRC8_ROHC_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8GsmA => (&tables::crc8::CRC8_GSM_A_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8MifareMad => (&tables::crc8::CRC8_MIFARE_MAD_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8ICode => (&tables::crc8::CRC8_I_CODE_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Hitag => (&tables::crc8::CRC8_HITAG_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8SaeJ1850 => (&tables::crc8::CRC8_SAE_J1850_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Tech3250 => (&tables::crc8::CRC8_TECH_3250_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Opensafety => (&tables::crc8::CRC8_OPENSAFETY_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Autosar => (&tables::crc8::CRC8_AUTOSAR_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8MaximDow => (&tables::crc8::CRC8_MAXIM_DOW_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Nrsc5 => (&tables::crc8::CRC8_NRSC_5_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Darc => (&tables::crc8::CRC8_DARC_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8GsmB => (&tables::crc8::CRC8_GSM_B_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Lte => (&tables::crc8::CRC8_LTE_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Wcdma => (&tables::crc8::CRC8_WCDMA_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Cdma2000 => (&tables::crc8::CRC8_CDMA2000_TABLE, false),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8Bluetooth => (&tables::crc8::CRC8_BLUETOOTH_TABLE, true),
-        #[cfg(feature = "tables-crc8")]
-        CrcAlgorithm::Crc8DvbS2 => (&tables::crc8::CRC8_DVB_S2_TABLE, false),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc8_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc8"))]
-        _ => return update_crc8_custom(state, data, params),
-        #[cfg(feature = "tables-crc8")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc8"))]
+    {
+        return update_crc8_custom(state, data, params);
+    }
 
-    finish_scaled_u32(state as u32, table, refin, data, 8) as u8
+    #[cfg(feature = "tables-crc8")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc8Smbus => (&tables::crc8::CRC8_SMBUS_TABLE, false),
+            CrcAlgorithm::Crc8I4321 => (&tables::crc8::CRC8_I_432_1_TABLE, false),
+            CrcAlgorithm::Crc8Rohc => (&tables::crc8::CRC8_ROHC_TABLE, true),
+            CrcAlgorithm::Crc8GsmA => (&tables::crc8::CRC8_GSM_A_TABLE, false),
+            CrcAlgorithm::Crc8MifareMad => (&tables::crc8::CRC8_MIFARE_MAD_TABLE, false),
+            CrcAlgorithm::Crc8ICode => (&tables::crc8::CRC8_I_CODE_TABLE, false),
+            CrcAlgorithm::Crc8Hitag => (&tables::crc8::CRC8_HITAG_TABLE, false),
+            CrcAlgorithm::Crc8SaeJ1850 => (&tables::crc8::CRC8_SAE_J1850_TABLE, false),
+            CrcAlgorithm::Crc8Tech3250 => (&tables::crc8::CRC8_TECH_3250_TABLE, true),
+            CrcAlgorithm::Crc8Opensafety => (&tables::crc8::CRC8_OPENSAFETY_TABLE, false),
+            CrcAlgorithm::Crc8Autosar => (&tables::crc8::CRC8_AUTOSAR_TABLE, false),
+            CrcAlgorithm::Crc8MaximDow => (&tables::crc8::CRC8_MAXIM_DOW_TABLE, true),
+            CrcAlgorithm::Crc8Nrsc5 => (&tables::crc8::CRC8_NRSC_5_TABLE, false),
+            CrcAlgorithm::Crc8Darc => (&tables::crc8::CRC8_DARC_TABLE, true),
+            CrcAlgorithm::Crc8GsmB => (&tables::crc8::CRC8_GSM_B_TABLE, false),
+            CrcAlgorithm::Crc8Lte => (&tables::crc8::CRC8_LTE_TABLE, false),
+            CrcAlgorithm::Crc8Wcdma => (&tables::crc8::CRC8_WCDMA_TABLE, true),
+            CrcAlgorithm::Crc8Cdma2000 => (&tables::crc8::CRC8_CDMA2000_TABLE, false),
+            CrcAlgorithm::Crc8Bluetooth => (&tables::crc8::CRC8_BLUETOOTH_TABLE, true),
+            CrcAlgorithm::Crc8DvbS2 => (&tables::crc8::CRC8_DVB_S2_TABLE, false),
+            CrcAlgorithm::CrcCustom => return update_crc8_custom(state, data, params),
+            _ => return update_crc8_custom(state, data, params),
+        };
+
+        finish_scaled_u32(state as u32, table, refin, data, 8) as u8
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -452,21 +454,22 @@ fn update_crc8_custom(_state: u8, _data: &[u8], _params: &CrcParams) -> u8 {
 // CRC-31 dispatch
 // ============================================================================
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc31(state: u32, data: &[u8], params: &CrcParams) -> u32 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc31")]
-        CrcAlgorithm::Crc31Philips => (&tables::crc31::CRC31_PHILIPS_TABLE, false),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc31_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc31"))]
-        _ => return update_crc31_custom(state, data, params),
-        #[cfg(feature = "tables-crc31")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc31"))]
+    {
+        return update_crc31_custom(state, data, params);
+    }
 
-    finish_scaled_u32(state, table, refin, data, 31)
+    #[cfg(feature = "tables-crc31")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc31Philips => (&tables::crc31::CRC31_PHILIPS_TABLE, false),
+            CrcAlgorithm::CrcCustom => return update_crc31_custom(state, data, params),
+            _ => return update_crc31_custom(state, data, params),
+        };
+
+        finish_scaled_u32(state, table, refin, data, 31)
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -514,81 +517,54 @@ fn update_crc31_custom(_state: u32, _data: &[u8], _params: &CrcParams) -> u32 {
 // CRC-16 dispatch
 // ============================================================================
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc16(state: u16, data: &[u8], params: &CrcParams) -> u16 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Arc => (&tables::crc16::CRC16_ARC_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Cdma2000 => (&tables::crc16::CRC16_CDMA2000_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Cms => (&tables::crc16::CRC16_CMS_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Dds110 => (&tables::crc16::CRC16_DDS_110_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16DectR => (&tables::crc16::CRC16_DECT_R_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16DectX => (&tables::crc16::CRC16_DECT_X_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Dnp => (&tables::crc16::CRC16_DNP_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16En13757 => (&tables::crc16::CRC16_EN_13757_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Genibus => (&tables::crc16::CRC16_GENIBUS_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Gsm => (&tables::crc16::CRC16_GSM_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Ibm3740 => (&tables::crc16::CRC16_IBM_3740_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16IbmSdlc => (&tables::crc16::CRC16_IBM_SDLC_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16IsoIec144433A => (&tables::crc16::CRC16_ISO_IEC_14443_3_A_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Kermit => (&tables::crc16::CRC16_KERMIT_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Lj1200 => (&tables::crc16::CRC16_LJ1200_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16M17 => (&tables::crc16::CRC16_M17_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16MaximDow => (&tables::crc16::CRC16_MAXIM_DOW_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Mcrf4xx => (&tables::crc16::CRC16_MCRF4XX_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Modbus => (&tables::crc16::CRC16_MODBUS_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Nrsc5 => (&tables::crc16::CRC16_NRSC_5_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16OpensafetyA => (&tables::crc16::CRC16_OPENSAFETY_A_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16OpensafetyB => (&tables::crc16::CRC16_OPENSAFETY_B_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Profibus => (&tables::crc16::CRC16_PROFIBUS_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Riello => (&tables::crc16::CRC16_RIELLO_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16SpiFujitsu => (&tables::crc16::CRC16_SPI_FUJITSU_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16T10Dif => (&tables::crc16::CRC16_T10_DIF_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Teledisk => (&tables::crc16::CRC16_TELEDISK_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Tms37157 => (&tables::crc16::CRC16_TMS37157_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Umts => (&tables::crc16::CRC16_UMTS_TABLE, false),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Usb => (&tables::crc16::CRC16_USB_TABLE, true),
-        #[cfg(feature = "tables-crc16")]
-        CrcAlgorithm::Crc16Xmodem => (&tables::crc16::CRC16_XMODEM_TABLE, false),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc16_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc16"))]
-        _ => return update_crc16_custom(state, data, params),
-        #[cfg(feature = "tables-crc16")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc16"))]
+    {
+        return update_crc16_custom(state, data, params);
+    }
 
-    native_update_u16(state, table, refin, data)
+    #[cfg(feature = "tables-crc16")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc16Arc => (&tables::crc16::CRC16_ARC_TABLE, true),
+            CrcAlgorithm::Crc16Cdma2000 => (&tables::crc16::CRC16_CDMA2000_TABLE, false),
+            CrcAlgorithm::Crc16Cms => (&tables::crc16::CRC16_CMS_TABLE, false),
+            CrcAlgorithm::Crc16Dds110 => (&tables::crc16::CRC16_DDS_110_TABLE, false),
+            CrcAlgorithm::Crc16DectR => (&tables::crc16::CRC16_DECT_R_TABLE, false),
+            CrcAlgorithm::Crc16DectX => (&tables::crc16::CRC16_DECT_X_TABLE, false),
+            CrcAlgorithm::Crc16Dnp => (&tables::crc16::CRC16_DNP_TABLE, true),
+            CrcAlgorithm::Crc16En13757 => (&tables::crc16::CRC16_EN_13757_TABLE, false),
+            CrcAlgorithm::Crc16Genibus => (&tables::crc16::CRC16_GENIBUS_TABLE, false),
+            CrcAlgorithm::Crc16Gsm => (&tables::crc16::CRC16_GSM_TABLE, false),
+            CrcAlgorithm::Crc16Ibm3740 => (&tables::crc16::CRC16_IBM_3740_TABLE, false),
+            CrcAlgorithm::Crc16IbmSdlc => (&tables::crc16::CRC16_IBM_SDLC_TABLE, true),
+            CrcAlgorithm::Crc16IsoIec144433A => {
+                (&tables::crc16::CRC16_ISO_IEC_14443_3_A_TABLE, true)
+            }
+            CrcAlgorithm::Crc16Kermit => (&tables::crc16::CRC16_KERMIT_TABLE, true),
+            CrcAlgorithm::Crc16Lj1200 => (&tables::crc16::CRC16_LJ1200_TABLE, false),
+            CrcAlgorithm::Crc16M17 => (&tables::crc16::CRC16_M17_TABLE, false),
+            CrcAlgorithm::Crc16MaximDow => (&tables::crc16::CRC16_MAXIM_DOW_TABLE, true),
+            CrcAlgorithm::Crc16Mcrf4xx => (&tables::crc16::CRC16_MCRF4XX_TABLE, true),
+            CrcAlgorithm::Crc16Modbus => (&tables::crc16::CRC16_MODBUS_TABLE, true),
+            CrcAlgorithm::Crc16Nrsc5 => (&tables::crc16::CRC16_NRSC_5_TABLE, true),
+            CrcAlgorithm::Crc16OpensafetyA => (&tables::crc16::CRC16_OPENSAFETY_A_TABLE, false),
+            CrcAlgorithm::Crc16OpensafetyB => (&tables::crc16::CRC16_OPENSAFETY_B_TABLE, false),
+            CrcAlgorithm::Crc16Profibus => (&tables::crc16::CRC16_PROFIBUS_TABLE, false),
+            CrcAlgorithm::Crc16Riello => (&tables::crc16::CRC16_RIELLO_TABLE, true),
+            CrcAlgorithm::Crc16SpiFujitsu => (&tables::crc16::CRC16_SPI_FUJITSU_TABLE, false),
+            CrcAlgorithm::Crc16T10Dif => (&tables::crc16::CRC16_T10_DIF_TABLE, false),
+            CrcAlgorithm::Crc16Teledisk => (&tables::crc16::CRC16_TELEDISK_TABLE, false),
+            CrcAlgorithm::Crc16Tms37157 => (&tables::crc16::CRC16_TMS37157_TABLE, true),
+            CrcAlgorithm::Crc16Umts => (&tables::crc16::CRC16_UMTS_TABLE, false),
+            CrcAlgorithm::Crc16Usb => (&tables::crc16::CRC16_USB_TABLE, true),
+            CrcAlgorithm::Crc16Xmodem => (&tables::crc16::CRC16_XMODEM_TABLE, false),
+            CrcAlgorithm::CrcCustom => return update_crc16_custom(state, data, params),
+            _ => return update_crc16_custom(state, data, params),
+        };
+
+        native_update_u16(state, table, refin, data)
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -640,43 +616,33 @@ fn update_crc16_custom(_state: u16, _data: &[u8], _params: &CrcParams) -> u16 {
 // CRC-32 dispatch
 // ============================================================================
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc32(state: u32, data: &[u8], params: &CrcParams) -> u32 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Aixm => (&tables::crc32::CRC32_AIXM_TABLE, false),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Autosar => (&tables::crc32::CRC32_AUTOSAR_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Base91D => (&tables::crc32::CRC32_BASE91_D_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Bzip2 => (&tables::crc32::CRC32_BZIP2_TABLE, false),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32CdRomEdc => (&tables::crc32::CRC32_CD_ROM_EDC_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Cksum => (&tables::crc32::CRC32_CKSUM_TABLE, false),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Iscsi => (&tables::crc32::CRC32_ISCSI_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32IsoHdlc => (&tables::crc32::CRC32_ISO_HDLC_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Jamcrc => (&tables::crc32::CRC32_JAMCRC_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Mef => (&tables::crc32::CRC32_MEF_TABLE, true),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Mpeg2 => (&tables::crc32::CRC32_MPEG_2_TABLE, false),
-        #[cfg(feature = "tables-crc32")]
-        CrcAlgorithm::Crc32Xfer => (&tables::crc32::CRC32_XFER_TABLE, false),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc32_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc32"))]
-        _ => return update_crc32_custom(state, data, params),
-        #[cfg(feature = "tables-crc32")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc32"))]
+    {
+        return update_crc32_custom(state, data, params);
+    }
 
-    native_update_u32(state, table, refin, data)
+    #[cfg(feature = "tables-crc32")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc32Aixm => (&tables::crc32::CRC32_AIXM_TABLE, false),
+            CrcAlgorithm::Crc32Autosar => (&tables::crc32::CRC32_AUTOSAR_TABLE, true),
+            CrcAlgorithm::Crc32Base91D => (&tables::crc32::CRC32_BASE91_D_TABLE, true),
+            CrcAlgorithm::Crc32Bzip2 => (&tables::crc32::CRC32_BZIP2_TABLE, false),
+            CrcAlgorithm::Crc32CdRomEdc => (&tables::crc32::CRC32_CD_ROM_EDC_TABLE, true),
+            CrcAlgorithm::Crc32Cksum => (&tables::crc32::CRC32_CKSUM_TABLE, false),
+            CrcAlgorithm::Crc32Iscsi => (&tables::crc32::CRC32_ISCSI_TABLE, true),
+            CrcAlgorithm::Crc32IsoHdlc => (&tables::crc32::CRC32_ISO_HDLC_TABLE, true),
+            CrcAlgorithm::Crc32Jamcrc => (&tables::crc32::CRC32_JAMCRC_TABLE, true),
+            CrcAlgorithm::Crc32Mef => (&tables::crc32::CRC32_MEF_TABLE, true),
+            CrcAlgorithm::Crc32Mpeg2 => (&tables::crc32::CRC32_MPEG_2_TABLE, false),
+            CrcAlgorithm::Crc32Xfer => (&tables::crc32::CRC32_XFER_TABLE, false),
+            CrcAlgorithm::CrcCustom => return update_crc32_custom(state, data, params),
+            _ => return update_crc32_custom(state, data, params),
+        };
+
+        native_update_u32(state, table, refin, data)
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -727,33 +693,28 @@ fn update_crc32_custom(_state: u32, _data: &[u8], _params: &CrcParams) -> u32 {
 // CRC-64 dispatch
 // ============================================================================
 
-#[allow(unreachable_code)] // all arms return when the width tables are disabled
 fn update_crc64(state: u64, data: &[u8], params: &CrcParams) -> u64 {
-    let (table, refin) = match params.algorithm {
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64Ecma182 => (&tables::crc64::CRC64_ECMA_182_TABLE, false),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64GoIso => (&tables::crc64::CRC64_GO_ISO_TABLE, true),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64Ms => (&tables::crc64::CRC64_MS_TABLE, true),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64Nvme => (&tables::crc64::CRC64_NVME_TABLE, true),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64Redis => (&tables::crc64::CRC64_REDIS_TABLE, true),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64We => (&tables::crc64::CRC64_WE_TABLE, false),
-        #[cfg(feature = "tables-crc64")]
-        CrcAlgorithm::Crc64Xz => (&tables::crc64::CRC64_XZ_TABLE, true),
-        CrcAlgorithm::CrcCustom => {
-            return update_crc64_custom(state, data, params);
-        }
-        #[cfg(not(feature = "tables-crc64"))]
-        _ => return update_crc64_custom(state, data, params),
-        #[cfg(feature = "tables-crc64")]
-        _ => unsafe { core::hint::unreachable_unchecked() },
-    };
+    #[cfg(not(feature = "tables-crc64"))]
+    {
+        return update_crc64_custom(state, data, params);
+    }
 
-    native_update_u64(state, table, refin, data)
+    #[cfg(feature = "tables-crc64")]
+    {
+        let (table, refin) = match params.algorithm {
+            CrcAlgorithm::Crc64Ecma182 => (&tables::crc64::CRC64_ECMA_182_TABLE, false),
+            CrcAlgorithm::Crc64GoIso => (&tables::crc64::CRC64_GO_ISO_TABLE, true),
+            CrcAlgorithm::Crc64Ms => (&tables::crc64::CRC64_MS_TABLE, true),
+            CrcAlgorithm::Crc64Nvme => (&tables::crc64::CRC64_NVME_TABLE, true),
+            CrcAlgorithm::Crc64Redis => (&tables::crc64::CRC64_REDIS_TABLE, true),
+            CrcAlgorithm::Crc64We => (&tables::crc64::CRC64_WE_TABLE, false),
+            CrcAlgorithm::Crc64Xz => (&tables::crc64::CRC64_XZ_TABLE, true),
+            CrcAlgorithm::CrcCustom => return update_crc64_custom(state, data, params),
+            _ => return update_crc64_custom(state, data, params),
+        };
+
+        native_update_u64(state, table, refin, data)
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -808,6 +769,10 @@ fn update_crc64_custom(_state: u64, _data: &[u8], _params: &CrcParams) -> u64 {
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
+#[cfg_attr(
+    not(any(feature = "alloc", feature = "tables-crc16")),
+    allow(dead_code)
+)]
 pub(crate) fn native_update_u16(
     mut crc: u16,
     table: &[[u16; 256]; 16],
@@ -885,6 +850,10 @@ pub(crate) fn native_update_u16(
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
+#[cfg_attr(
+    not(any(feature = "alloc", feature = "tables-crc32")),
+    allow(dead_code)
+)]
 pub(crate) fn native_update_u32(
     mut crc: u32,
     table: &[[u32; 256]; 16],
@@ -966,6 +935,10 @@ pub(crate) fn native_update_u32(
 ///
 /// Processes 16 bytes at a time for improved performance, then handles
 /// remaining bytes with single-byte lookups.
+#[cfg_attr(
+    not(any(feature = "alloc", feature = "tables-crc64")),
+    allow(dead_code)
+)]
 pub(crate) fn native_update_u64(
     mut crc: u64,
     table: &[[u64; 256]; 16],
