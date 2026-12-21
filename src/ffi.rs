@@ -391,12 +391,14 @@ fn try_params_from_ffi(value: &CrcFastParams) -> Option<CrcParams> {
     })
 }
 
-// Convert from FFI struct to internal struct (legacy, may panic)
-// For backwards compatibility, but prefer try_params_from_ffi
+// Convert from FFI struct to internal struct (legacy).
+// For backwards compatibility, but prefer try_params_from_ffi.
+// Invalid FFI params degrade to inert zero-width params instead of UB:
+// the old `unreachable_unchecked` was reachable from C callers passing a
+// bad width (#37).
 impl From<CrcFastParams> for CrcParams {
     fn from(value: CrcFastParams) -> Self {
-        try_params_from_ffi(&value)
-            .unwrap_or_else(|| unsafe { core::hint::unreachable_unchecked() })
+        try_params_from_ffi(&value).unwrap_or_else(CrcParams::zero_width)
     }
 }
 

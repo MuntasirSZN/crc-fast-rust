@@ -18,6 +18,26 @@ rust-version = "1.89"
 features = ["std"]
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+# default features
+default = ["ffi", "panic-handler", "std", "tables-crc5", "tables-crc8", "tables-crc16", "tables-crc31", "tables-crc32", "tables-crc64"]
+alloc = ["digest", "exn"]  # marker feature for heap allocation support
+cache = ["alloc", "hashbrown"]  # caching requires alloc + hashbrown
+# optional features
+cli = ["std"]  # command line interface binaries (checksum, arch-check, get-custom-params)
+ffi = ["std"]  # ffi currently requires std (uses hashbrown/spin/alloc and std file IO)
+panic-handler = []  # Provides panic handler for no_std library checks (disable in binaries)
+std = ["alloc", "hashbrown"]  # std implies alloc + hashbrown for cache
+# Per-width software lookup tables (default on). Disable a width to drop its
+# ~256 KiB of tables; custom params of that width still work via generated
+# tables, named algorithms of that width then cannot be computed.
+tables-crc5 = []
+tables-crc8 = []
+tables-crc16 = []
+tables-crc31 = []
+tables-crc32 = []
+tables-crc64 = []
+
 [lib]
 bench = true
 crate-type = ["cdylib", "rlib"]
@@ -95,17 +115,6 @@ proptest = "1.11"
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 criterion = { version = "0.8", default-features = false }
 proptest = { version = "1.11", default-features = false, features = ["bit-set", "std"] }
-
-[features]
-# default features
-default = ["ffi", "panic-handler", "std"]
-alloc = ["digest", "exn"]  # marker feature for heap allocation support
-cache = ["alloc", "hashbrown"]  # caching requires alloc + hashbrown
-# optional features
-cli = ["std"]  # command line interface binaries (checksum, arch-check, get-custom-params)
-ffi = ["std"]  # ffi currently requires std (uses hashbrown/spin/alloc and std file IO)
-panic-handler = []  # Provides panic handler for no_std library checks (disable in binaries)
-std = ["alloc", "hashbrown"]  # std implies alloc + hashbrown for cache
 
 # lto=true has a big improvement in performance
 [profile.release]

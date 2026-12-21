@@ -129,6 +129,25 @@ pub(crate) fn reflected_init(reflected: bool, width: u8, init: u64) -> u64 {
 }
 
 impl CrcParams {
+    /// Placeholder params with width 0, used where a `CrcAlgorithm` has no
+    /// catalogue entry (`CrcCustom`). Width dispatch returns the state
+    /// unchanged for width 0, so this is inert rather than UB (#37).
+    pub(crate) const fn zero_width() -> Self {
+        Self {
+            algorithm: CrcAlgorithm::CrcCustom,
+            name: "custom",
+            width: 0,
+            poly: 0,
+            init: 0,
+            init_algorithm: 0,
+            refin: false,
+            refout: false,
+            xorout: 0,
+            check: 0,
+            keys: crate::CrcKeysStorage::from_keys_fold_256([0u64; 23]),
+        }
+    }
+
     /// Fallible constructor for custom CRC parameters (panic-free, uses `exn`).
     ///
     /// Returns `Err(Exn<UnsupportedWidth>)` if `width` is not 5, 8, 16, 31, 32, or 64.

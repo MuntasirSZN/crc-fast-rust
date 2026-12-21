@@ -1378,7 +1378,16 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
         CrcAlgorithm::Crc32Mef => (Calculator::calculate as CalculatorFn, CRC32_MEF),
         CrcAlgorithm::Crc32Mpeg2 => (Calculator::calculate as CalculatorFn, CRC32_MPEG_2),
         CrcAlgorithm::Crc32Xfer => (Calculator::calculate as CalculatorFn, CRC32_XFER),
-        CrcAlgorithm::CrcCustom => unsafe { core::hint::unreachable_unchecked() },
+        // CrcCustom has no catalogue params; `checksum()` guards this arm
+        // (returns 0) in `CrcCalculator::checksum`. Every other caller
+        // (Digest::new, get_calculator_target, params_for_algorithm,
+        // checksum_combine) must not reach UB from safe code either:
+        // fall back to the generic calculator with a zero-width params
+        // whose width dispatch returns the state unchanged.
+        CrcAlgorithm::CrcCustom => (
+            Calculator::calculate as CalculatorFn,
+            CrcParams::zero_width(),
+        ),
         CrcAlgorithm::Crc64Ecma182 => (Calculator::calculate as CalculatorFn, CRC64_ECMA_182),
         CrcAlgorithm::Crc64GoIso => (Calculator::calculate as CalculatorFn, CRC64_GO_ISO),
         CrcAlgorithm::Crc64Ms => (Calculator::calculate as CalculatorFn, CRC64_MS),
@@ -1389,12 +1398,118 @@ fn get_calculator_params(algorithm: CrcAlgorithm) -> (CalculatorFn, CrcParams) {
     }
 }
 
-/// Returns the `CrcParams` for the given algorithm.
+/// Reference-returning twin of `get_calculator_params` (params only).
+/// Every arm refers to a `pub const` catalogue entry, hence `'static`.
+#[inline(always)]
+fn get_calculator_params_ref(algorithm: CrcAlgorithm) -> &'static CrcParams {
+    match algorithm {
+        CrcAlgorithm::Crc16Arc => &CRC16_ARC,
+        CrcAlgorithm::Crc16Cdma2000 => &CRC16_CDMA2000,
+        CrcAlgorithm::Crc16Cms => &CRC16_CMS,
+        CrcAlgorithm::Crc16Dds110 => &CRC16_DDS_110,
+        CrcAlgorithm::Crc16DectR => &CRC16_DECT_R,
+        CrcAlgorithm::Crc16DectX => &CRC16_DECT_X,
+        CrcAlgorithm::Crc16Dnp => &CRC16_DNP,
+        CrcAlgorithm::Crc16En13757 => &CRC16_EN_13757,
+        CrcAlgorithm::Crc16Genibus => &CRC16_GENIBUS,
+        CrcAlgorithm::Crc16Gsm => &CRC16_GSM,
+        CrcAlgorithm::Crc16Ibm3740 => &CRC16_IBM_3740,
+        CrcAlgorithm::Crc16IbmSdlc => &CRC16_IBM_SDLC,
+        CrcAlgorithm::Crc16IsoIec144433A => &CRC16_ISO_IEC_14443_3_A,
+        CrcAlgorithm::Crc16Kermit => &CRC16_KERMIT,
+        CrcAlgorithm::Crc16Lj1200 => &CRC16_LJ1200,
+        CrcAlgorithm::Crc16M17 => &CRC16_M17,
+        CrcAlgorithm::Crc16MaximDow => &CRC16_MAXIM_DOW,
+        CrcAlgorithm::Crc16Mcrf4xx => &CRC16_MCRF4XX,
+        CrcAlgorithm::Crc16Modbus => &CRC16_MODBUS,
+        CrcAlgorithm::Crc16Nrsc5 => &CRC16_NRSC_5,
+        CrcAlgorithm::Crc16OpensafetyA => &CRC16_OPENSAFETY_A,
+        CrcAlgorithm::Crc16OpensafetyB => &CRC16_OPENSAFETY_B,
+        CrcAlgorithm::Crc16Profibus => &CRC16_PROFIBUS,
+        CrcAlgorithm::Crc16Riello => &CRC16_RIELLO,
+        CrcAlgorithm::Crc16SpiFujitsu => &CRC16_SPI_FUJITSU,
+        CrcAlgorithm::Crc16T10Dif => &CRC16_T10_DIF,
+        CrcAlgorithm::Crc16Teledisk => &CRC16_TELEDISK,
+        CrcAlgorithm::Crc16Tms37157 => &CRC16_TMS37157,
+        CrcAlgorithm::Crc16Umts => &CRC16_UMTS,
+        CrcAlgorithm::Crc16Usb => &CRC16_USB,
+        CrcAlgorithm::Crc16Xmodem => &CRC16_XMODEM,
+        CrcAlgorithm::Crc5Usb => &CRC5_USB,
+        CrcAlgorithm::Crc5EpcC1G2 => &CRC5_EPC_C1G2,
+        CrcAlgorithm::Crc5G704 => &CRC5_G_704,
+        CrcAlgorithm::Crc8Smbus => &CRC8_SMBUS,
+        CrcAlgorithm::Crc8I4321 => &CRC8_I_432_1,
+        CrcAlgorithm::Crc8Rohc => &CRC8_ROHC,
+        CrcAlgorithm::Crc8GsmA => &CRC8_GSM_A,
+        CrcAlgorithm::Crc8MifareMad => &CRC8_MIFARE_MAD,
+        CrcAlgorithm::Crc8ICode => &CRC8_I_CODE,
+        CrcAlgorithm::Crc8Hitag => &CRC8_HITAG,
+        CrcAlgorithm::Crc8SaeJ1850 => &CRC8_SAE_J1850,
+        CrcAlgorithm::Crc8Tech3250 => &CRC8_TECH_3250,
+        CrcAlgorithm::Crc8Opensafety => &CRC8_OPENSAFETY,
+        CrcAlgorithm::Crc8Autosar => &CRC8_AUTOSAR,
+        CrcAlgorithm::Crc8MaximDow => &CRC8_MAXIM_DOW,
+        CrcAlgorithm::Crc8Nrsc5 => &CRC8_NRSC_5,
+        CrcAlgorithm::Crc8Darc => &CRC8_DARC,
+        CrcAlgorithm::Crc8GsmB => &CRC8_GSM_B,
+        CrcAlgorithm::Crc8Lte => &CRC8_LTE,
+        CrcAlgorithm::Crc8Wcdma => &CRC8_WCDMA,
+        CrcAlgorithm::Crc8Cdma2000 => &CRC8_CDMA2000,
+        CrcAlgorithm::Crc8Bluetooth => &CRC8_BLUETOOTH,
+        CrcAlgorithm::Crc8DvbS2 => &CRC8_DVB_S2,
+        CrcAlgorithm::Crc31Philips => &CRC31_PHILIPS,
+        CrcAlgorithm::Crc32Aixm => &CRC32_AIXM,
+        CrcAlgorithm::Crc32Autosar => &CRC32_AUTOSAR,
+        CrcAlgorithm::Crc32Base91D => &CRC32_BASE91_D,
+        CrcAlgorithm::Crc32Bzip2 => &CRC32_BZIP2,
+        CrcAlgorithm::Crc32CdRomEdc => &CRC32_CD_ROM_EDC,
+        CrcAlgorithm::Crc32Cksum => &CRC32_CKSUM,
+        CrcAlgorithm::Crc32Iscsi => &CRC32_ISCSI,
+        CrcAlgorithm::Crc32IsoHdlc => &CRC32_ISO_HDLC,
+        CrcAlgorithm::Crc32Jamcrc => &CRC32_JAMCRC,
+        CrcAlgorithm::Crc32Mef => &CRC32_MEF,
+        CrcAlgorithm::Crc32Mpeg2 => &CRC32_MPEG_2,
+        CrcAlgorithm::Crc32Xfer => &CRC32_XFER,
+        CrcAlgorithm::CrcCustom => unreachable!("handled by caller"),
+        CrcAlgorithm::Crc64Ecma182 => &CRC64_ECMA_182,
+        CrcAlgorithm::Crc64GoIso => &CRC64_GO_ISO,
+        CrcAlgorithm::Crc64Ms => &CRC64_MS,
+        CrcAlgorithm::Crc64Nvme => &CRC64_NVME,
+        CrcAlgorithm::Crc64Redis => &CRC64_REDIS,
+        CrcAlgorithm::Crc64We => &CRC64_WE,
+        CrcAlgorithm::Crc64Xz => &CRC64_XZ,
+    }
+}
+
+/// Returns the static `CrcParams` for the given algorithm.
+///
+/// The catalogue parameters are compile-time constants, so this borrows
+/// them instead of copying the ~200-byte struct on every call (#43).
+/// `CrcCustom` has no catalogue entry and yields inert zero-width params.
 ///
 /// This is useful for retrieving metadata such as width, polynomial, etc.
 #[inline]
-pub fn params_for_algorithm(algorithm: CrcAlgorithm) -> CrcParams {
-    get_calculator_params(algorithm).1
+pub fn params_for_algorithm(algorithm: CrcAlgorithm) -> &'static CrcParams {
+    // SAFETY of the reference form: every non-custom arm returns one of the
+    // `pub const` catalogue params in `get_calculator_params`, which have
+    // `'static` lifetime. The custom arm's zero-width fallback is leaked
+    // once so the borrow is uniformly `'static`.
+    match algorithm {
+        CrcAlgorithm::CrcCustom => {
+            // Without `alloc` there is no Box to leak; a plain static works.
+            #[cfg(feature = "alloc")]
+            {
+                static ZERO_WIDTH: spin::Once<&'static CrcParams> = spin::Once::new();
+                ZERO_WIDTH.call_once(|| Box::leak(Box::new(CrcParams::zero_width())))
+            }
+            #[cfg(not(feature = "alloc"))]
+            {
+                static ZERO_WIDTH: CrcParams = CrcParams::zero_width();
+                &ZERO_WIDTH
+            }
+        }
+        _ => get_calculator_params_ref(algorithm),
+    }
 }
 
 /// Returns the CRC width in bits for the given algorithm.
@@ -1424,10 +1539,15 @@ fn crc32_iscsi_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u64 {
             return unsafe { fusion::crc32_iscsi_small_fast(state as u32, data) } as u64;
         }
 
+        // Fusion kernels are compiled `enable = "crc,aes"`; the tier alone
+        // does not prove CRC, so require the runtime CRC probe too. AES
+        // without CRC falls through to the PMULL calculator below.
         let arch_ops = get_arch_ops();
         match arch_ops.get_tier() {
             PerformanceTier::AArch64AesSha3 | PerformanceTier::AArch64Aes => {
-                return fusion::crc32_iscsi(state as u32, data) as u64;
+                if crate::feature_detection::has_crc() && !cfg!(miri) {
+                    return fusion::crc32_iscsi(state as u32, data) as u64;
+                }
             }
             _ => {}
         }
@@ -1492,7 +1612,9 @@ fn crc32_iso_hdlc_calculator(state: u64, data: &[u8], _params: &CrcParams) -> u6
 
         match arch_ops.get_tier() {
             PerformanceTier::AArch64AesSha3 | PerformanceTier::AArch64Aes => {
-                return fusion::crc32_iso_hdlc(state as u32, data) as u64;
+                if crate::feature_detection::has_crc() && !cfg!(miri) {
+                    return fusion::crc32_iso_hdlc(state as u32, data) as u64;
+                }
             }
             _ => {}
         }
@@ -2179,7 +2301,7 @@ mod lib {
         let missing = "/definitely/not/here/crc-fast-missing.txt";
         assert!(checksum_file(CrcAlgorithm::Crc32IsoHdlc, missing, None).is_err());
         let params = params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
-        assert!(checksum_file_with_params(params, missing, None).is_err());
+        assert!(checksum_file_with_params(*params, missing, None).is_err());
     }
 
     #[test]

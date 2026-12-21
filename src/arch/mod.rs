@@ -53,7 +53,10 @@ macro_rules! dispatch_width {
             16 => algorithm::update::<_, Width16>($state as u16, $bytes, $params, $ops) as u64,
             5 => algorithm::update::<_, Width5>($state as u8, $bytes, $params, $ops) as u64,
             8 => algorithm::update::<_, Width8>($state as u8, $bytes, $params, $ops) as u64,
-            _ => unsafe { core::hint::unreachable_unchecked() },
+            // `CrcParams` fields are public; an invalid width is reachable
+            // from safe code. Degrade to the scalar software dispatch
+            // (which returns the state unchanged for unknown widths).
+            _ => crate::arch::software::update($state, $bytes, $params),
         }
     }};
 }

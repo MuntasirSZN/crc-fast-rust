@@ -59,13 +59,10 @@ at least enough to cover the position of the most significant 1 bit in the
 vector (so a dimension parameter is not needed). */
 fn gf2_matrix_times(mat: &[u64; 64], mut vec: u64) -> u64 {
     let mut sum = 0;
-    let mut idx = 0;
-    while vec > 0 {
-        if vec & 1 == 1 {
-            sum ^= mat[idx];
-        }
-        vec >>= 1;
-        idx += 1;
+    while vec != 0 {
+        let idx = vec.trailing_zeros();
+        sum ^= mat[idx as usize];
+        vec &= vec - 1;
     }
 
     sum
@@ -80,20 +77,32 @@ fn gf2_matrix_square(square: &mut [u64; 64], mat: &[u64; 64]) {
     }
 }
 
-/* Combine the CRCs of two successive sequences, where crc1 is the CRC of the
-first sequence of bytes, crc2 is the CRC of the immediately following
-sequence of bytes, and len2 is the length of the second sequence.  The CRC
-of the combined sequence is returned. */
-pub fn checksums(mut crc1: u64, crc2: u64, mut len2: u64, params: &CrcParams) -> u64 {
+/// Zero-shift operators for the 64 powers of two: `ops[k]` advances a CRC
+/// state by `2^k` zero bytes (256 zero bits at `k = 0`).
+type ZeroOperators = [[u64; 64]; 64];
+
+/// Cache key for zero-shift operators: everything the transform depends on.
+/// `init`/`xorout`/`check` are excluded (callers adjust around the transform).
+#[cfg(any(feature = "std", feature = "cache"))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ZeroOpsKey {
+    width: u8,
+    poly: u64,
+    refin: bool,
+    refout: bool,
+}
+
+#[cfg(any(feature = "std", feature = "cache"))]
+static ZERO_OPS_CACHE: spin::Once<spin::RwLock<hashbrown::HashMap<ZeroOpsKey, ZeroOperators>>> =
+    spin::Once::new();
+
+/// Build the 64 zero-byte operators for `params` (power-of-two shift ladder).
+fn build_zero_operators(params: &CrcParams) -> Option<ZeroOperators> {
+    let mut ops: ZeroOperators = [[0u64; 64]; 64];
     let mut col: u64;
-    let mut even = [0u64; 64]; /* even-power-of-two zeros operator */
-    let mut odd = [0u64; 64]; /* odd-power-of-two zeros operator */
 
-    /* exclusive-or the result with len2 zeros applied to the CRC of an empty
-    sequence */
-    crc1 ^= params.init_algorithm ^ params.xorout;
-
-    /* construct the operator for one zero bit and put in odd[] */
+    /* construct the operator for one zero bit */
+    let mut odd = [0u64; 64];
     if params.refin && params.refout {
         // use the reflected POLY
         odd[0] = reflect_poly(params.poly, params.width as u32);
@@ -112,41 +121,71 @@ pub fn checksums(mut crc1: u64, crc2: u64, mut len2: u64, params: &CrcParams) ->
         odd[(params.width - 1) as usize] = params.poly;
     } else {
         // Mismatched refin/refout not supported (CrcParams::new requires both true or both false)
-        return 0;
+        return None;
     }
 
-    /* put operator for two zero bits in even */
+    /* two zero bits in even, four in odd, then square up to 256 zero bits */
+    let mut even = [0u64; 64];
     gf2_matrix_square(&mut even, &odd);
-
-    /* put operator for four zero bits in odd */
     gf2_matrix_square(&mut odd, &even);
+    gf2_matrix_square(&mut even, &odd); // one zero byte (8 zero bits)
+    ops[0] = even;
+    for k in 1..64 {
+        let prev = ops[k - 1];
+        gf2_matrix_square(&mut ops[k], &prev);
+    }
+    Some(ops)
+}
 
-    /* apply len2 zeros to crc1 (first square will put the operator for one
-    zero byte, eight zero bits, in even) */
-    loop {
-        /* apply zeros operator for this bit of len2 */
-        gf2_matrix_square(&mut even, &odd);
-        if len2 & 1 == 1 {
-            crc1 = gf2_matrix_times(&even, crc1);
+/// Zero-byte operators for `params`, cached under `std`/`cache` builds and
+/// recomputed otherwise. `None` only for mismatched refin/refout.
+fn zero_operators(params: &CrcParams) -> Option<ZeroOperators> {
+    #[cfg(any(feature = "std", feature = "cache"))]
+    {
+        let key = ZeroOpsKey {
+            width: params.width,
+            poly: params.poly,
+            refin: params.refin,
+            refout: params.refout,
+        };
+        let cache = ZERO_OPS_CACHE.call_once(|| spin::RwLock::new(hashbrown::HashMap::new()));
+        if let Some(ops) = cache.read().get(&key) {
+            return Some(*ops);
         }
-        len2 >>= 1;
+        let ops = build_zero_operators(params)?;
+        cache.write().insert(key, ops);
+        Some(ops)
+    }
 
-        /* if no more bits set, then done */
-        if len2 == 0 {
-            break;
-        }
+    #[cfg(not(any(feature = "std", feature = "cache")))]
+    {
+        build_zero_operators(params)
+    }
+}
 
-        /* another iteration of the loop with odd and even swapped */
-        gf2_matrix_square(&mut odd, &even);
-        if len2 & 1 == 1 {
-            crc1 = gf2_matrix_times(&odd, crc1);
-        }
-        len2 >>= 1;
+/* Combine the CRCs of two successive sequences, where crc1 is the CRC of the
+first sequence of bytes, crc2 is the CRC of the immediately following
+sequence of bytes, and len2 is the length of the second sequence.  The CRC
+of the combined sequence is returned. */
+pub fn checksums(mut crc1: u64, crc2: u64, len2: u64, params: &CrcParams) -> u64 {
+    /* exclusive-or the result with len2 zeros applied to the CRC of an empty
+    sequence */
+    crc1 ^= params.init_algorithm ^ params.xorout;
 
-        /* if no more bits set, then done */
-        if len2 == 0 {
-            break;
+    let ops = match zero_operators(params) {
+        Some(ops) => ops,
+        None => return 0,
+    };
+
+    /* apply len2 zeros to crc1: one cached operator per set bit of len2 */
+    let mut remaining = len2;
+    let mut bit = 0;
+    while remaining != 0 {
+        if remaining & 1 == 1 {
+            crc1 = gf2_matrix_times(&ops[bit], crc1);
         }
+        remaining >>= 1;
+        bit += 1;
     }
 
     /* return combined crc */
@@ -156,7 +195,9 @@ pub fn checksums(mut crc1: u64, crc2: u64, mut len2: u64, params: &CrcParams) ->
 }
 
 fn reflect_poly(poly: u64, width: u32) -> u64 {
-    assert!(width <= 64, "Width must be <= 64 bits");
+    // CRC widths are <= 64 by construction; saturate instead of panicking
+    // (combine runs on untrusted params in no_std builds, #37).
+    let width = width.min(64);
 
     // First reverse all bits
     let reversed = bit_reverse(poly);
@@ -197,7 +238,7 @@ mod tests {
 
     #[test]
     fn mismatched_refin_refout_combine_returns_zero() {
-        let mut mismatched = params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
+        let mut mismatched = *params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
         // CrcParams::new() only builds matched pairs; force the unsupported mix.
         mismatched.refin = true;
         mismatched.refout = false;
@@ -206,7 +247,7 @@ mod tests {
 
     #[test]
     fn combine_split_matches_single_pass() {
-        let params = params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
+        let params = *params_for_algorithm(CrcAlgorithm::Crc32IsoHdlc);
         let first = crate::checksum(CrcAlgorithm::Crc32IsoHdlc, b"1234");
         let second = crate::checksum(CrcAlgorithm::Crc32IsoHdlc, b"56789");
         assert_eq!(

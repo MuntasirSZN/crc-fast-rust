@@ -7,6 +7,7 @@
 
 #![allow(dead_code)]
 
+#[cfg(feature = "tables-crc5")]
 pub mod crc5 {
     //! CRC-5 lookup tables
 
@@ -1892,6 +1893,7 @@ pub mod crc5 {
     ];
 }
 
+#[cfg(feature = "tables-crc8")]
 pub mod crc8 {
     //! CRC-8 lookup tables
 
@@ -14436,6 +14438,7 @@ pub mod crc8 {
     ];
 }
 
+#[cfg(feature = "tables-crc16")]
 pub mod crc16 {
     //! CRC-16 lookup tables
 
@@ -27429,6 +27432,7 @@ pub mod crc16 {
     ];
 }
 
+#[cfg(feature = "tables-crc31")]
 pub mod crc31 {
     //! CRC-31 lookup tables
 
@@ -28060,6 +28064,7 @@ pub mod crc31 {
     ];
 }
 
+#[cfg(feature = "tables-crc32")]
 pub mod crc32 {
     //! CRC-32 lookup tables
 
@@ -35588,6 +35593,7 @@ pub mod crc32 {
     ];
 }
 
+#[cfg(feature = "tables-crc64")]
 pub mod crc64 {
     //! CRC-64 lookup tables
 

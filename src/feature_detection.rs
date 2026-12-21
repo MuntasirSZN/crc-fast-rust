@@ -63,6 +63,8 @@ cpufeatures::new!(cpuid_avx2, "avx2");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_avx512vl, "avx512vl");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+cpufeatures::new!(cpuid_avx512bw, "avx512bw");
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_vpclmulqdq, "vpclmulqdq");
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 cpufeatures::new!(cpuid_avx10, "avx10.1");
@@ -115,6 +117,7 @@ pub struct ArchCapabilities {
     pub has_pclmulqdq: bool,
     pub has_avx2: bool,     // required to use vpclmulqdq on 256-bit registers
     pub has_avx512vl: bool, // implicitly enables avx512f, has XOR3 operations
+    pub has_avx512bw: bool, // required by the AVX-512 VPCLMULQDQ block path
     pub has_vpclmulqdq: bool,
     // AVX10.1, 512-bit form, via cpufeatures ("avx10.1": CPUID leaf 0x24
     // 512-bit bit + ZMM XCR0 state). cpufeatures exposes no 256-bit AVX10
@@ -185,6 +188,7 @@ unsafe fn detect_arch_capabilities() -> ArchCapabilities {
             has_pclmulqdq: false,
             has_avx2: false,
             has_avx512vl: false,
+            has_avx512bw: false,
             has_vpclmulqdq: false,
             has_avx10: false,
         }
@@ -212,6 +216,7 @@ unsafe fn detect_aarch64_features() -> ArchCapabilities {
         has_pclmulqdq: false,
         has_avx2: false,
         has_avx512vl: false,
+        has_avx512bw: false,
         has_vpclmulqdq: false,
         has_avx10: false,
     }
@@ -230,6 +235,10 @@ unsafe fn detect_x86_features() -> ArchCapabilities {
     let has_vpclmulqdq = has_pclmulqdq && cpuid_vpclmulqdq::get();
     let has_avx2 = cpuid_avx2::get();
     let has_avx512vl = has_pclmulqdq && cpuid_avx512vl::get();
+    // AVX512BW is probed separately: the AVX-512 VPCLMULQDQ block path is
+    // compiled `avx512vl,avx512bw,vpclmulqdq`, and a VM can mask BW while
+    // leaving VL set.
+    let has_avx512bw = has_pclmulqdq && cpuid_avx512bw::get();
     // AVX10.1 (512-bit) via cpufeatures; gated on pclmulqdq like avx512vl
     // so the AVX-512 PCLMULQDQ wrapper's requirement always holds.
     let has_avx10 = has_pclmulqdq && cpuid_avx10::get();
@@ -242,6 +251,7 @@ unsafe fn detect_x86_features() -> ArchCapabilities {
         has_pclmulqdq,
         has_avx2,
         has_avx512vl,
+        has_avx512bw,
         has_vpclmulqdq,
         has_avx10,
     }
@@ -279,10 +289,14 @@ pub(crate) fn select_performance_tier(capabilities: &ArchCapabilities) -> Perfor
 
     #[cfg(target_arch = "x86_64")]
     {
-        if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10) {
+        // The 512-bit VPCLMULQDQ and PCLMULQDQ block paths both require BW.
+        if capabilities.has_avx512bw
+            && capabilities.has_vpclmulqdq
+            && (capabilities.has_avx512vl || capabilities.has_avx10)
+        {
             return PerformanceTier::X86_64Avx512Vpclmulqdq;
         }
-        if capabilities.has_avx512vl || capabilities.has_avx10 {
+        if capabilities.has_avx512bw && (capabilities.has_avx512vl || capabilities.has_avx10) {
             return PerformanceTier::X86_64Avx512Pclmulqdq;
         }
         if capabilities.has_vpclmulqdq && capabilities.has_avx2 {
@@ -505,6 +519,7 @@ const CAPS_NONE: ArchCapabilities = ArchCapabilities {
     has_pclmulqdq: false,
     has_avx2: false,
     has_avx512vl: false,
+    has_avx512bw: false,
     has_vpclmulqdq: false,
     has_avx10: false,
 };
@@ -521,13 +536,20 @@ pub fn select_performance_tier_for_test(capabilities: &ArchCapabilities) -> Perf
         return PerformanceTier::AArch64Aes;
     }
 
-    // x86_64 tier selection - VPCLMULQDQ + AVX512VL (512-bit, or AVX10)
-    if capabilities.has_vpclmulqdq && (capabilities.has_avx512vl || capabilities.has_avx10) {
+    // x86_64 tier selection - VPCLMULQDQ + AVX512VL (512-bit, or AVX10);
+    // the 512-bit block paths also require AVX512BW.
+    if capabilities.has_avx512bw
+        && capabilities.has_vpclmulqdq
+        && (capabilities.has_avx512vl || capabilities.has_avx10)
+    {
         return PerformanceTier::X86_64Avx512Vpclmulqdq;
     }
 
     // AVX512VL requires PCLMULQDQ and SSE4.1 (or AVX10)
-    if (capabilities.has_avx512vl || capabilities.has_avx10) && capabilities.has_pclmulqdq {
+    if capabilities.has_avx512bw
+        && (capabilities.has_avx512vl || capabilities.has_avx10)
+        && capabilities.has_pclmulqdq
+    {
         return PerformanceTier::X86_64Avx512Pclmulqdq;
     }
 
@@ -620,6 +642,7 @@ mod tests {
             has_sse41: true,
             has_pclmulqdq: true,
             has_avx512vl: true,
+            has_avx512bw: true,
             has_vpclmulqdq: true,
             ..CAPS_NONE
         };
@@ -633,6 +656,7 @@ mod tests {
             has_sse41: true,
             has_pclmulqdq: true,
             has_avx512vl: true,
+            has_avx512bw: true,
             ..CAPS_NONE
         };
         assert_eq!(
@@ -672,6 +696,7 @@ mod tests {
             has_pclmulqdq: true,
             has_vpclmulqdq: true,
             has_avx10: true,
+            has_avx512bw: true,
             ..CAPS_NONE
         };
         assert_eq!(
@@ -682,6 +707,7 @@ mod tests {
         let caps_plain = ArchCapabilities {
             has_pclmulqdq: true,
             has_avx10: true,
+            has_avx512bw: true,
             ..CAPS_NONE
         };
         assert_eq!(
@@ -742,6 +768,7 @@ mod tests {
             has_sse41: true,
             has_pclmulqdq: true,
             has_avx512vl: true,
+            has_avx512bw: true,
             has_vpclmulqdq: true,
             ..CAPS_NONE
         };
@@ -867,6 +894,7 @@ mod tests {
                 has_sse41: true,
                 has_pclmulqdq: true,
                 has_avx512vl: true,
+                has_avx512bw: true,
                 ..CAPS_NONE
             };
             assert_eq!(
@@ -879,6 +907,7 @@ mod tests {
                 has_sse41: true,
                 has_pclmulqdq: true,
                 has_avx512vl: true,
+                has_avx512bw: true,
                 has_vpclmulqdq: true,
                 ..CAPS_NONE
             };
@@ -986,6 +1015,7 @@ mod tests {
                 has_sse41: true,
                 has_pclmulqdq: true,
                 has_avx512vl: true,
+                has_avx512bw: true,
                 has_vpclmulqdq: true,
                 ..CAPS_NONE
             };
