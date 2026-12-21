@@ -50,14 +50,9 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
         let blk = len / 192;
         let klen = blk * 16;
         let buf2 = buf.add(klen * 3);
-        // len in [192, 384) gives blk == 1, klen == 16, so `buf.add(16).sub(32)`
-        // would form a pointer before the allocation (UB). The loop below
-        // consumes nothing in that range; an empty range via `end` is equivalent.
-        let limit = if klen >= 32 {
-            buf.add(klen).sub(32)
-        } else {
-            end
-        };
+        // The main loop runs exactly blk - 1 times (0 for len in [192, 384), where
+        // the old `buf.add(klen).sub(32)` limit formed a pointer before the
+        // allocation — UB, #66). A count loop keeps the pointers in bounds.
         let mut crc1 = 0u32;
         let mut crc2 = 0u32;
 
@@ -77,7 +72,7 @@ pub(crate) unsafe fn crc32_iscsi_eor3_v9s3x2e_s3(
         let mut buf2 = buf2.add(144);
 
         // Main loop
-        while buf <= limit {
+        for _ in 1..blk {
             let y0 = clmul_lo(x0, k);
             x0 = clmul_hi(x0, k);
             let y1 = clmul_lo(x1, k);
